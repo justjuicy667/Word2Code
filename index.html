@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Words2Code</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --txt:#e8eaf0; --dim:#9aa3b2; --acc:#4f8cff; --ok:#3ecf8e; --warn:#f5a524; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  h1 { font-size:1.4rem; margin:.2em 0; }
+  .badge { font-size:.8rem; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--ok); }
+  .badge.off { color:var(--warn); }
+  p.sub { color:var(--dim); margin-top:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:12px 0; }
+  label { display:block; font-size:.85rem; color:var(--dim); margin:10px 0 4px; }
+  textarea, select, input { width:100%; padding:10px; min-height:44px; border-radius:8px; border:1px solid var(--line); background:#0f1115; color:var(--txt); font:inherit; }
+  textarea { min-height:110px; resize:vertical; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; } .row > * { flex:1; min-width:120px; }
+  .row.tight > select { flex:3; min-width:180px; }
+  button.go, button.alt { min-height:44px; padding:10px 12px; border-radius:8px; font:inherit; cursor:pointer; }
+  button.go { border:0; background:var(--acc); color:#fff; font-weight:600; }
+  button.alt { border:1px solid var(--line); background:transparent; color:var(--txt); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#0f1115; border:1px solid var(--line); border-radius:8px; padding:12px; max-height:420px; overflow:auto; font-size:.85rem; margin:6px 0; }
+  small { color:var(--dim); } details summary { cursor:pointer; color:var(--dim); min-height:32px; }
+  ol.steps { display:flex; flex-wrap:wrap; gap:6px; list-style:none; padding:0; margin:8px 0; }
+  ol.steps li { font-size:.8rem; padding:6px 10px; border:1px solid var(--line); border-radius:999px; color:var(--dim); }
+  ol.steps li.done { color:var(--ok); border-color:var(--ok); }
+  ol.steps li.active { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  ol.steps li.opt { border-style:dashed; }
+  .warn { color:var(--warn); font-size:.9rem; margin:6px 0; }
+  .ver { display:flex; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .ver span { flex:1 1 180px; font-size:.9rem; }
+  .ver button { flex:0 0 auto; min-width:80px; }
+  .chk { display:flex; gap:10px; align-items:center; min-height:44px; color:var(--txt); font-size:.9rem; margin:6px 0; }
+  .chk input { width:22px; min-height:0; height:22px; flex:0 0 auto; }
+  #pvWrap { margin:8px auto 0; max-width:100%; transition:max-width .2s; }
+  #pv { display:block; width:100%; height:520px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  #pvCard.pvfull { position:fixed; inset:0; z-index:50; margin:0; border-radius:0; overflow:auto; background:var(--card); }
+  #pvCard.pvfull #pv { height:calc(100vh - 230px); }
+  .warn.err { color:#ff6b6b; }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#2a2f3a; color:var(--txt); padding:10px 16px; border-radius:10px; font-size:.9rem; max-width:90vw; opacity:0; pointer-events:none; transition:opacity .2s; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Words2Code</h1>
+    <span class="badge" id="net" role="status">Online</span>
+  </header>
+  <p class="sub">Describe it, build the prompt, generate, refine, save. Works offline except for the generate step.</p>
+
+  <div class="card">
+    <label for="proj">Project</label>
+    <div class="row tight" style="margin-top:0">
+      <select id="proj"></select>
+      <button class="alt" id="pNew">New</button>
+    </div>
+    <details>
+      <summary>Manage projects (rename, delete, export, import)</summary>
+      <div class="row">
+        <button class="alt" id="pRename">Rename</button>
+        <button class="alt" id="pDelete">Delete</button>
+        <button class="alt" id="pExport">Export this</button>
+        <button class="alt" id="pExportAll">Export all</button>
+        <button class="alt" id="pImport">Import</button>
+        <input type="file" id="pFile" accept=".json,application/json" hidden aria-label="Import projects file">
+      </div>
+      <small>Projects are saved automatically on this device. Export to back them up or move them to another device.</small>
+    </details>
+    <ol class="steps" id="steps" aria-label="Workflow progress"></ol>
+  </div>
+
+  <div class="card">
+    <label for="cat">1. Category</label>
+    <select id="cat"></select>
+    <small id="catInfo"></small>
+
+    <label for="plat">2. Where will it run?</label>
+    <select id="plat"></select>
+
+    <label for="desc">3. What do you want? Plain words are fine.</label>
+    <textarea id="desc" placeholder="e.g. A page where I enter a start and end elevation and distance and it gives me the slope percentage, with a metric/imperial toggle."></textarea>
+
+    <label for="extra">4. Extra requirements (optional)</label>
+    <input id="extra" placeholder="e.g. dark theme, save history, export to CSV">
+
+    <div class="row">
+      <button class="alt" id="build">Build prompt</button>
+      <button class="go" id="gen">Generate code (API)</button>
+      <button class="alt" id="stop" disabled>Stop</button>
+    </div>
+  </div>
+
+  <div class="card" id="pvCard">
+    <label id="pvLabel">Live preview</label>
+    <small id="pvStatus" role="status">Generate code to see a live preview.</small>
+    <div class="row" id="pvBar">
+      <select id="pvFile" aria-label="Which HTML file to preview" hidden></select>
+      <button class="alt" id="pvPhone" aria-pressed="false">Phone</button>
+      <button class="alt" id="pvTablet" aria-pressed="false">Tablet</button>
+      <button class="alt" id="pvWide" aria-pressed="true">Wide</button>
+      <button class="alt" id="pvReload">Reload</button>
+      <button class="alt" id="pvFs" aria-pressed="false">Full screen</button>
+      <button class="alt" id="pvDl">Download page</button>
+    </div>
+    <label class="chk" for="pvAuto"><input type="checkbox" id="pvAuto" checked> Update the preview while code is being written</label>
+    <div class="warn err" id="pvErr" hidden></div>
+    <div id="pvWrap"><iframe id="pv" title="Live preview of the generated page" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe></div>
+    <small>Runs in a sandbox. Saved data resets when the preview reloads. Camera, location and some outside sites are blocked. Only web pages (HTML) can be previewed.</small>
+  </div>
+
+  <div class="card">
+    <label id="oLabel">Generated code</label>
+    <div class="warn" id="outWarn" hidden>Output is incomplete (cut off or stopped). Use Refine to ask for the missing files.</div>
+    <pre id="out" aria-live="polite" aria-labelledby="oLabel">Nothing generated yet.</pre>
+    <div class="row">
+      <button class="alt" id="copyO">Copy</button>
+      <button class="alt" id="dl">Download .md</button>
+      <button class="alt" id="dlZip">Download files (.zip)</button>
+      <button class="go" id="saveV">Save version</button>
+    </div>
+    <label for="refine">Refine: describe a change to make to this output</label>
+    <textarea id="refine" style="min-height:70px" placeholder="e.g. Add a reset button and make the result text larger."></textarea>
+    <div class="row"><button class="go" id="refineBtn">Refine (API)</button></div>
+  </div>
+
+  <div class="card">
+    <label id="pLabel">Prompt (paste into your coding software, or use Generate)</label>
+    <pre id="prompt" aria-live="polite" aria-labelledby="pLabel">Your prompt appears here.</pre>
+    <div class="row"><button class="alt" id="copyP">Copy prompt</button></div>
+  </div>
+
+  <div class="card">
+    <label id="vLabel">Saved versions in this project</label>
+    <div id="vers" aria-labelledby="vLabel"></div>
+  </div>
+
+  <details class="card">
+    <summary>API settings (only needed for Generate and Refine)</summary>
+    <label for="key">Anthropic API key (stored only in this browser, never exported)</label>
+    <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
+    <label for="model">Model</label>
+    <input id="model" value="claude-sonnet-5-5">
+    <label for="endpoint">API address (leave as is unless you run your own proxy; your key is sent to this address)</label>
+    <input id="endpoint" value="https://api.anthropic.com/v1/messages">
+  </details>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="categories.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = "w2c_projects_v1";
+  var db, busy = false, memWarned = false, saveTimer = null;
+
+  /* ---------- storage ---------- */
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function uid() { return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function newProject(name) {
+    return { id: uid(), name: name, cat: window.CATEGORIES[0].id, plat: window.PLATFORMS[0].id, desc: "", extra: "",
+             prompt: "", lastPrompt: "", out: "", trunc: false, refines: 0, versions: [], updated: Date.now() };
+  }
+  function load() {
+    try { db = JSON.parse(lsGet(KEY)); } catch (e) { db = null; }
+    if (!db || !db.projects || !Object.keys(db.projects).length) {
+      var p = newProject("My first project"); db = { current: p.id, projects: {} }; db.projects[p.id] = p;
+    }
+    if (!db.projects[db.current]) db.current = Object.keys(db.projects)[0];
+  }
+  function persist() {
+    cur().updated = Date.now();
+    if (!lsSet(KEY, JSON.stringify(db)) && !memWarned) { memWarned = true; toast("Could not save: storage is full or blocked. Use Export to back up your work."); }
+  }
+  function cur() { return db.projects[db.current]; }
+
+  /* ---------- helpers ---------- */
+  function toast(m) { var t = $("toast"); t.textContent = m; t.className = "show"; clearTimeout(toast.t); toast.t = setTimeout(function () { t.className = ""; }, 3200); }
+  function slug(s) { return (s || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project"; }
+  function saveBlob(name, blob) { var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000); }
+  function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
+  function fmtTime(ts) { try { return new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+
+  /* ---------- zip (store-only, no libraries) ---------- */
+  var CRC = (function () { var t = [], c, n, k; for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function makeZip(files) {
+    var enc = new TextEncoder(), chunks = [], central = [], offset = 0, d = new Date();
+    var time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    var date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    files.forEach(function (f) {
+      var name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+      var lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      chunks.push(new Uint8Array(lh.buffer), name, data);
+      var ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
+      ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+      ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + data.length;
+    });
+    var csize = 0; central.forEach(function (c) { csize += c.length; });
+    var end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+    return new Blob(chunks.concat(central, [new Uint8Array(end.buffer)]), { type: "application/zip" });
+  }
+  var FILE_RE = /^[ \t]*(?:#{1,6}[ \t]*|\*\*|`)?((?:[A-Za-z0-9_.\-\/]+\.[A-Za-z0-9]+)|(?:\.[A-Za-z0-9_\-]+))(?:\*\*|`)?[ \t]*:?[ \t]*\n+[ \t]*```[^\n]*\n([\s\S]*?)\n[ \t]*```/gm;
+  var PARTIAL_RE = /^[ \t]*(?:#{1,6}[ \t]*|\*\*|`)?((?:[A-Za-z0-9_.\-\/]+\.[A-Za-z0-9]+)|(?:\.[A-Za-z0-9_\-]+))(?:\*\*|`)?[ \t]*:?[ \t]*\n+[ \t]*```[^\n]*\n([\s\S]*)$/m;
+  function cleanName(n) { n = n.replace(/^\/+/, ""); return n.indexOf("..") !== -1 ? "" : n; }
+  // partial=true also returns the file currently being written (its closing fence hasn't arrived yet)
+  function parseFiles(text, partial) {
+    var files = [], seen = {}, m, end = 0; FILE_RE.lastIndex = 0;
+    while ((m = FILE_RE.exec(text))) {
+      end = FILE_RE.lastIndex;
+      var name = cleanName(m[1]);
+      if (!name || seen[name]) continue;
+      seen[name] = 1; files.push({ name: name, text: m[2] + "\n" });
+    }
+    if (partial) {
+      var pm = PARTIAL_RE.exec(text.slice(end));
+      if (pm) { var pn = cleanName(pm[1]); if (pn && !seen[pn]) files.push({ name: pn, text: pm[2].replace(/\n?`{1,2}$/, "") + "\n", partial: true }); }
+    }
+    return files;
+  }
+
+  /* ---------- render ---------- */
+  function renderProjects() {
+    var s = $("proj"); s.innerHTML = "";
+    Object.keys(db.projects).map(function (k) { return db.projects[k]; }).sort(function (a, b) { return b.updated - a.updated; })
+      .forEach(function (p) { var o = document.createElement("option"); o.value = p.id; o.textContent = p.name; s.appendChild(o); });
+    s.value = db.current;
+  }
+  function catOf(id) { return byId(window.CATEGORIES, id) || window.CATEGORIES[0]; }
+  function platOf(id) { return byId(window.PLATFORMS, id) || window.PLATFORMS[0]; }
+  function renderForm() {
+    var p = cur();
+    $("cat").value = catOf(p.cat).id; $("plat").value = platOf(p.plat).id;
+    $("desc").value = p.desc; $("extra").value = p.extra;
+    $("catInfo").textContent = "Default stack: " + catOf(p.cat).stack;
+    $("prompt").textContent = p.prompt || "Your prompt appears here.";
+  }
+  function renderOut() {
+    var p = cur(), streaming = !!(live && live.pid === p.id), text = streaming ? live.text : p.out;
+    $("out").textContent = text || "Nothing generated yet.";
+    $("outWarn").textContent = "Output is incomplete (cut off or stopped). Use Refine to ask for the missing files.";
+    $("outWarn").className = "warn"; $("outWarn").hidden = !(p.out && p.trunc && !streaming);
+    $("refine").value = "";
+    refreshButtons(); renderPreview(streaming, true);
+  }
+  function showErr(msg) { $("outWarn").textContent = "Error: " + msg; $("outWarn").className = "warn err"; $("outWarn").hidden = false; }
+  function renderVersions() {
+    var box = $("vers"); box.innerHTML = ""; var p = cur();
+    if (!p.versions.length) { var e = document.createElement("small"); e.textContent = "No saved versions yet. Use Save version after generating."; box.appendChild(e); return; }
+    p.versions.slice().reverse().forEach(function (v) {
+      var n = p.versions.indexOf(v) + 1;
+      var row = document.createElement("div"); row.className = "ver";
+      var sp = document.createElement("span"); sp.textContent = "v" + n + " · " + fmtTime(v.ts) + " · " + catOf(v.cat).name + " · " + Math.max(1, Math.round(v.out.length / 1024)) + " KB";
+      var lb = document.createElement("button"); lb.className = "alt"; lb.textContent = "Load";
+      lb.onclick = function () { loadVersion(v.id); };
+      var db2 = document.createElement("button"); db2.className = "alt"; db2.textContent = "Delete";
+      db2.onclick = function () { if (confirm("Delete version v" + n + "?")) { p.versions = p.versions.filter(function (x) { return x.id !== v.id; }); persist(); renderVersions(); renderSteps(); } };
+      row.appendChild(sp); row.appendChild(lb); row.appendChild(db2); box.appendChild(row);
+    });
+  }
+  function renderSteps() {
+    var p = cur();
+    var steps = [["Describe", !!p.desc.trim()], ["Build prompt", !!p.prompt], ["Generate", !!p.out], ["Refine", p.refines > 0, true], ["Save", p.versions.length > 0]];
+    var activeSet = false, ol = $("steps"); ol.innerHTML = "";
+    steps.forEach(function (s, i) {
+      var li = document.createElement("li"); li.textContent = (i + 1) + ". " + s[0] + (s[2] ? " (optional)" : "");
+      if (s[1]) li.className = "done"; else if (!s[2] && !activeSet) { li.className = "active"; activeSet = true; }
+      if (s[2]) li.className += " opt";
+      ol.appendChild(li);
+    });
+  }
+  function refreshButtons() {
+    var p = cur(), online = navigator.onLine, has = !!p.out;
+    $("net").textContent = online ? "Online" : "Offline"; $("net").className = "badge" + (online ? "" : " off");
+    $("stop").disabled = !busy;
+    $("gen").disabled = busy || !online; $("refineBtn").disabled = busy || !online || !has;
+    $("gen").title = online ? "" : "Offline: you can still build prompts and save work. Reconnect to generate.";
+    ["copyO", "dl", "dlZip", "saveV"].forEach(function (id) { $(id).disabled = !has; });
+  }
+  function renderAll() { renderProjects(); renderForm(); renderOut(); renderVersions(); renderSteps(); }
+
+  /* ---------- prompt ---------- */
+  function buildPrompt() {
+    var p = cur(), c = catOf(p.cat), pl = platOf(p.plat), desc = p.desc.trim();
+    if (!desc) { $("prompt").textContent = "Describe what you want first."; return ""; }
+    var text = [
+      "You are a senior software engineer. Turn the request below into complete, working code.",
+      "", "REQUEST:", desc, p.extra.trim() ? "\nEXTRA REQUIREMENTS: " + p.extra.trim() : "",
+      "", "CATEGORY: " + c.name, "DEFAULT STACK: " + c.stack, "CATEGORY RULES: " + c.rules, "TARGET: " + pl.name + ". " + pl.note,
+      "", "OUTPUT FORMAT:",
+      "1. One-line summary of what you built and the stack you used.",
+      "2. A file tree.",
+      "3. Every file in full. Put each file under a heading line written exactly as `### path/to/file.ext` followed by one fenced code block containing the whole file.",
+      "4. A short 'How to run / deploy' section with exact steps.",
+      "", "RULES: No placeholders or TODOs. Code must run as delivered. Keep it as simple as possible. If something is ambiguous, pick a sensible default and note it in one line."
+    ].join("\n");
+    p.prompt = text; persist(); $("prompt").textContent = text; renderSteps();
+    return text;
+  }
+
+  /* ---------- live preview ---------- */
+  var pvLast = { html: "", plain: "" }, pvTimer = null, live = null, abortCtl = null;
+  var SHIM = [
+    "(function(){",
+    "function mem(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}",
+    "['localStorage','sessionStorage'].forEach(function(n){try{window[n].getItem('x')}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(_){}}});",
+    "function send(m){try{parent.postMessage({w2c:'err',msg:m},'*')}catch(e){}}",
+    "window.addEventListener('error',function(e){send(String(e.message||e)+(e.lineno?' (line '+e.lineno+')':''))});",
+    "window.addEventListener('unhandledrejection',function(e){send('Unhandled promise rejection: '+String(e.reason))});",
+    "})();"
+  ].join("\n");
+  function normRef(r) { return r.split("#")[0].split("?")[0].replace(/^\.?\/+/, ""); }
+  function lookupFile(files, ref) {
+    var n = normRef(ref), base = n.split("/").pop(), hit = null;
+    files.forEach(function (f) { if (f.name === n) hit = f; });
+    if (!hit) files.forEach(function (f) { if (!hit && f.name.split("/").pop() === base) hit = f; });
+    return hit;
+  }
+  function assemble(entry, files, shim) {
+    var html = entry.text, deferred = [];
+    html = html.replace(/<link\b[^>]*>/gi, function (tag) {
+      var h = /href=["']([^"']+)["']/i.exec(tag);
+      if (h && (/rel=["']?stylesheet/i.test(tag) || /\.css(\?|#|$)/i.test(h[1]))) {
+        var f = lookupFile(files, h[1]); if (f) return "<style>\n" + f.text.replace(/<\/style/gi, "<\\/style") + "\n</style>";
+      }
+      return tag;
+    });
+    html = html.replace(/<script\b([^>]*)>\s*<\/script>/gi, function (tag, attrs) {
+      var sm = /src=["']([^"']+)["']/i.exec(attrs); if (!sm) return tag;
+      var f = lookupFile(files, sm[1]); if (!f) return tag;
+      var rest = attrs.replace(/\s*src=["'][^"']*["']/i, "").replace(/\s*\bdefer\b/i, "");
+      var block = "<script" + rest + ">\n" + f.text.replace(/<\/script/gi, "<\\/script") + "\n<\/script>";
+      if (/\bdefer\b/i.test(attrs) && !/type=["']?module/i.test(attrs)) { deferred.push(block); return ""; }
+      return block;
+    });
+    if (deferred.length) { if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, function () { return deferred.join("\n") + "\n</body>"; }); else html += "\n" + deferred.join("\n"); }
+    if (shim) {
+      var tagS = "<script>" + SHIM + "<\/script>", m;
+      if ((m = /<head[^>]*>/i.exec(html)) || (m = /<html[^>]*>/i.exec(html)) || (m = /<!doctype[^>]*>/i.exec(html))) html = html.slice(0, m.index + m[0].length) + tagS + html.slice(m.index + m[0].length);
+      else html = tagS + html;
+    }
+    return html;
+  }
+  function pvError(msg) { var el = $("pvErr"); el.hidden = !msg; el.textContent = msg ? "Preview error: " + msg : ""; }
+  function pvStatus(t) { $("pvStatus").textContent = t; }
+  function renderPreview(streaming, force) {
+    var p = cur(), text = (live && live.pid === p.id) ? live.text : p.out;
+    var files = parseFiles(text || "", !!streaming);
+    var htmls = files.filter(function (f) { return /\.html?$/i.test(f.name); });
+    var sel = $("pvFile"), names = htmls.map(function (f) { return f.name; }), prev = sel.value;
+    if (names.join("|") !== Array.prototype.map.call(sel.options, function (o) { return o.value; }).join("|")) {
+      sel.innerHTML = ""; names.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+    }
+    sel.hidden = names.length < 2; if (names.indexOf(prev) !== -1) sel.value = prev;
+    var entry = htmls.filter(function (f) { return f.name === sel.value; })[0] || htmls.filter(function (f) { return /(^|\/)index\.html?$/i.test(f.name); })[0] || htmls[0];
+    if (!entry || !entry.text.trim()) {
+      if (!streaming) {
+        pvLast.plain = ""; setDoc("", force);
+        pvStatus(text ? "No HTML file in this output, so there is nothing to preview. Only web pages can be previewed." : "Generate code to see a live preview.");
+      } else pvStatus("Waiting for the first web page file...");
+      $("pvDl").disabled = !pvLast.plain; return;
+    }
+    pvLast.plain = assemble(entry, files, false);
+    setDoc(assemble(entry, files, true), force);
+    pvStatus(streaming ? "Live: updating as the code is written (" + entry.name + ")" : "Preview of " + entry.name);
+    $("pvDl").disabled = false;
+  }
+  function setDoc(html, force) { if (html === pvLast.html && !force) return; pvLast.html = html; pvError(""); $("pv").srcdoc = html; }
+  function schedulePreview() { if (pvTimer) return; pvTimer = setTimeout(function () { pvTimer = null; if (live && live.pid === cur().id) renderPreview(true, false); }, 700); }
+  function setMode(m) {
+    $("pvWrap").style.maxWidth = { phone: "390px", tablet: "768px" }[m] || "100%";
+    [["phone", "pvPhone"], ["tablet", "pvTablet"], ["wide", "pvWide"]].forEach(function (x) { $(x[1]).setAttribute("aria-pressed", x[0] === m ? "true" : "false"); });
+    lsSet("w2c_pvmode", m);
+  }
+  function setFs(on) { $("pvCard").classList.toggle("pvfull", on); $("pvFs").setAttribute("aria-pressed", on ? "true" : "false"); $("pvFs").textContent = on ? "Exit full screen" : "Full screen"; }
+
+  /* ---------- API (streaming) ---------- */
+  async function streamApi(messages, onText, signal) {
+    var key = $("key").value.trim();
+    if (!key) throw new Error("Add your API key under API settings, or copy the prompt into your coding software.");
+    lsSet("w2c_key", key); lsSet("w2c_model", $("model").value); lsSet("w2c_endpoint", $("endpoint").value);
+    var r = await fetch($("endpoint").value.trim() || "https://api.anthropic.com/v1/messages", {
+      method: "POST", signal: signal,
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      body: JSON.stringify({ model: $("model").value.trim(), max_tokens: 16000, stream: true, messages: messages })
+    });
+    var ct = r.headers.get("content-type") || "";
+    if (!r.ok || ct.indexOf("text/event-stream") === -1) {
+      var j;
+      try { j = await r.json(); } catch (e) { throw new Error("Server returned status " + r.status + " with an unreadable response."); }
+      if (!r.ok) throw new Error((j.error && j.error.message) || ("Request failed with status " + r.status));
+      var whole = (j.content || []).map(function (b) { return b.text || ""; }).join("");
+      if (!whole.trim()) throw new Error("The model returned no text. Try again or reword the request.");
+      onText(whole); return { text: whole, trunc: j.stop_reason === "max_tokens" };
+    }
+    var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", acc = "", stop = null;
+    for (;;) {
+      var c = await reader.read(); if (c.done) break;
+      buf += dec.decode(c.value, { stream: true });
+      var lines = buf.split("\n"); buf = lines.pop();
+      for (var i = 0; i < lines.length; i++) {
+        var ln = lines[i].trim(); if (ln.indexOf("data:") !== 0) continue;
+        var d = ln.slice(5).trim(); if (!d || d === "[DONE]") continue;
+        var ev; try { ev = JSON.parse(d); } catch (e) { continue; }
+        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { acc += ev.delta.text; live.text = acc; onText(acc); }
+        else if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
+        else if (ev.type === "error") throw new Error((ev.error && ev.error.message) || "The stream reported an error.");
+      }
+    }
+    if (!acc.trim()) throw new Error("The model returned no text. Try again or reword the request.");
+    return { text: acc, trunc: stop === "max_tokens" };
+  }
+  async function run(kind) {
+    var p = cur(), text, msgs;
+    if (kind === "gen") { text = buildPrompt(); if (!text) { $("out").textContent = "Describe what you want first."; return; } msgs = [{ role: "user", content: text }]; }
+    else {
+      var change = $("refine").value.trim();
+      if (!change) { toast("Describe the change you want first."); return; }
+      if (!p.lastPrompt) { toast("Generate once before refining."); return; }
+      msgs = [{ role: "user", content: p.lastPrompt }, { role: "assistant", content: p.out },
+              { role: "user", content: "Apply this change and return the complete updated files in the same format (### path headings with full code blocks), plus the updated run steps:\n" + change }];
+    }
+    var pid = p.id, outTimer = null, tp = p;
+    busy = true; abortCtl = new AbortController(); live = { pid: pid, text: "" }; $("outWarn").hidden = true;
+    refreshButtons();
+    if (kind === "gen") $("out").textContent = "Generating..."; else toast("Refining...");
+    pvStatus("Waiting for the first web page file...");
+    function onText(t) {
+      if (!outTimer) outTimer = setTimeout(function () {
+        outTimer = null;
+        if (live && db.current === pid) { var o = $("out"); o.textContent = live.text; o.scrollTop = o.scrollHeight; }
+      }, 120);
+      if (db.current === pid && $("pvAuto").checked) schedulePreview();
+    }
+    var errMsg = "";
+    try {
+      var res = await streamApi(msgs, onText, abortCtl.signal);
+      tp.out = res.text; tp.trunc = res.trunc;
+      if (kind === "gen") { tp.lastPrompt = text; tp.refines = 0; } else { tp.refines++; }
+      persist();
+    } catch (e) {
+      var got = live ? live.text : "", stopped = e.name === "AbortError";
+      if (kind === "gen" && got.trim()) {
+        tp.out = got; tp.trunc = true; tp.lastPrompt = text; tp.refines = 0; persist();
+        toast(stopped ? "Stopped. The partial code was kept." : "Connection problem: " + e.message + " The partial code was kept.");
+      } else if (stopped) toast(kind === "refine" ? "Stopped. Your previous output was kept." : "Stopped.");
+      else { errMsg = e.message; toast("Error: " + e.message); }
+    } finally {
+      clearTimeout(outTimer); clearTimeout(pvTimer); pvTimer = null;
+      live = null; busy = false; abortCtl = null;
+      if (db.current === pid) { renderOut(); renderSteps(); if (errMsg) showErr(errMsg); }
+      else { refreshButtons(); if (!errMsg) toast("Finished in project: " + tp.name); }
+    }
+  }
+
+  /* ---------- versions / exports ---------- */
+  function saveVersion() {
+    var p = cur(); if (!p.out) return;
+    if (p.versions.some(function (v) { return v.out === p.out; })) { toast("This output is already saved as a version."); return; }
+    p.versions.push({ id: uid(), ts: Date.now(), cat: p.cat, prompt: p.lastPrompt, out: p.out, trunc: p.trunc });
+    persist(); renderVersions(); renderSteps(); toast("Saved as v" + p.versions.length);
+  }
+  function loadVersion(id) {
+    var p = cur(), v = byId(p.versions, id); if (!v) return;
+    if (p.out && !p.versions.some(function (x) { return x.out === p.out; }) && !confirm("Your current output isn't saved as a version and will be replaced. Continue?")) return;
+    p.out = v.out; p.lastPrompt = v.prompt || p.lastPrompt; p.trunc = !!v.trunc; persist(); renderOut(); renderSteps(); toast("Version loaded");
+  }
+  function exportProjects(list, name) {
+    saveBlob(name, new Blob([JSON.stringify({ format: "words2code", version: 1, exported: new Date().toISOString(), projects: list }, null, 1)], { type: "application/json" }));
+  }
+  function importProjects(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      try {
+        var d = JSON.parse(fr.result);
+        if (!d || d.format !== "words2code" || !Array.isArray(d.projects)) throw new Error("not a Words2Code export");
+        var n = 0;
+        d.projects.forEach(function (x) {
+          if (!x || typeof x !== "object") return;
+          var p = newProject(String(x.name || "Imported project").slice(0, 80));
+          ["cat", "plat", "desc", "extra", "prompt", "lastPrompt", "out"].forEach(function (k) { if (typeof x[k] === "string") p[k] = x[k]; });
+          p.trunc = !!x.trunc; p.refines = +x.refines || 0;
+          if (Array.isArray(x.versions)) p.versions = x.versions.filter(function (v) { return v && typeof v.out === "string"; })
+            .map(function (v) { return { id: uid(), ts: +v.ts || Date.now(), cat: typeof v.cat === "string" ? v.cat : p.cat, prompt: typeof v.prompt === "string" ? v.prompt : "", out: v.out, trunc: !!v.trunc }; });
+          db.projects[p.id] = p; db.current = p.id; n++;
+        });
+        if (!n) throw new Error("no projects found");
+        persist(); renderAll(); toast("Imported " + n + " project" + (n > 1 ? "s" : ""));
+      } catch (e) { toast("Import failed: " + e.message); }
+    };
+    fr.readAsText(file);
+  }
+
+  /* ---------- wiring ---------- */
+  function fill(sel, list) { list.forEach(function (c) { var o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); }); }
+  fill($("cat"), window.CATEGORIES); fill($("plat"), window.PLATFORMS);
+
+  function field(id, prop) { $(id).addEventListener("input", function () { cur()[prop] = $(id).value; clearTimeout(saveTimer); saveTimer = setTimeout(function () { persist(); renderSteps(); }, 250); }); }
+  field("desc", "desc"); field("extra", "extra");
+  $("cat").onchange = function () { cur().cat = $("cat").value; $("catInfo").textContent = "Default stack: " + catOf(cur().cat).stack; persist(); };
+  $("plat").onchange = function () { cur().plat = $("plat").value; persist(); };
+  $("proj").onchange = function () { db.current = $("proj").value; persist(); renderAll(); };
+  $("pNew").onclick = function () { var n = prompt("Project name:", ""); if (n === null) return; n = n.trim().slice(0, 80) || "Untitled project"; var p = newProject(n); db.projects[p.id] = p; db.current = p.id; persist(); renderAll(); };
+  $("pRename").onclick = function () { var n = prompt("New name:", cur().name); if (n === null || !n.trim()) return; cur().name = n.trim().slice(0, 80); persist(); renderProjects(); };
+  $("pDelete").onclick = function () {
+    if (!confirm('Delete project "' + cur().name + '" and all its versions? Export first if you want a backup.')) return;
+    delete db.projects[db.current];
+    if (!Object.keys(db.projects).length) { var p = newProject("My first project"); db.projects[p.id] = p; }
+    db.current = Object.keys(db.projects)[0]; persist(); renderAll();
+  };
+  $("pExport").onclick = function () { exportProjects([cur()], slug(cur().name) + ".words2code.json"); };
+  $("pExportAll").onclick = function () { exportProjects(Object.keys(db.projects).map(function (k) { return db.projects[k]; }), "words2code-all-projects.json"); };
+  $("pImport").onclick = function () { $("pFile").click(); };
+  $("pFile").onchange = function () { if ($("pFile").files[0]) importProjects($("pFile").files[0]); $("pFile").value = ""; };
+
+  $("build").onclick = function () { if (buildPrompt() && !memWarned) { toast("Prompt ready below"); try { $("prompt").scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {} } };
+  $("gen").onclick = function () { run("gen"); };
+  $("refineBtn").onclick = function () { run("refine"); };
+  $("saveV").onclick = saveVersion;
+
+  function copy(text, btn) {
+    var label = btn.textContent, done = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = label; }, 1200); };
+    try { navigator.clipboard.writeText(text).then(function () { done("Copied"); }, function () { done("Copy blocked"); }); } catch (e) { done("Copy blocked"); }
+  }
+  $("copyP").onclick = function () { copy($("prompt").textContent, $("copyP")); };
+  $("copyO").onclick = function () { if (cur().out) copy(cur().out, $("copyO")); };
+  $("dl").onclick = function () { if (!cur().out) return; saveBlob(slug(cur().name) + ".md", new Blob([cur().out], { type: "text/markdown" })); };
+  $("dlZip").onclick = function () {
+    var p = cur(); if (!p.out) return;
+    var files = parseFiles(p.out);
+    if (!files.length) { toast("No files found. Files need a '### path/name.ext' heading above each code block. Use Download .md instead, or Refine to ask for that format."); return; }
+    var root = slug(p.name) + "/";
+    saveBlob(slug(p.name) + ".zip", makeZip(files.map(function (f) { return { name: root + f.name, text: f.text }; })));
+    toast(files.length + " file" + (files.length > 1 ? "s" : "") + " zipped");
+  };
+
+  $("stop").onclick = function () { if (abortCtl) abortCtl.abort(); };
+  $("pvPhone").onclick = function () { setMode("phone"); };
+  $("pvTablet").onclick = function () { setMode("tablet"); };
+  $("pvWide").onclick = function () { setMode("wide"); };
+  $("pvReload").onclick = function () { renderPreview(!!(live && live.pid === cur().id), true); };
+  $("pvFs").onclick = function () { setFs(!$("pvCard").classList.contains("pvfull")); };
+  $("pvFile").onchange = function () { renderPreview(!!live, true); };
+  $("pvDl").onclick = function () { if (!pvLast.plain) { toast("Nothing to download yet."); return; } saveBlob(slug(cur().name) + "-preview.html", new Blob([pvLast.plain], { type: "text/html" })); };
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && $("pvCard").classList.contains("pvfull")) setFs(false); });
+  window.addEventListener("message", function (e) {
+    if (e.source !== $("pv").contentWindow || !e.data || e.data.w2c !== "err" || busy) return;
+    pvError(String(e.data.msg).slice(0, 300));
+  });
+  window.addEventListener("online", refreshButtons); window.addEventListener("offline", refreshButtons);
+
+  load();
+  if (lsGet("w2c_endpoint")) $("endpoint").value = lsGet("w2c_endpoint");
+  setMode(lsGet("w2c_pvmode") || "wide");
+  $("key").value = lsGet("w2c_key") || ""; if (lsGet("w2c_model")) $("model").value = lsGet("w2c_model");
+  renderAll();
+
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+  window.__w2c = { parseFiles: parseFiles, assemble: assemble };
+})();
+</script>
+</body>
+</html>
